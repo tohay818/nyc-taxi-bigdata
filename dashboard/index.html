@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"/>
+<title>纽约出租车出行大数据分析平台 · 可视化大屏</title>
+<script src="echarts.min.js"></script>
+<script src="data.js"></script>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; color:#e2e8f0; font-family:"Microsoft YaHei","PingFang SC",sans-serif;
+    background:radial-gradient(ellipse at 20% 0%,#12213f 0%,#070b16 55%) fixed; }
+  .wrap { padding:20px 24px 28px; max-width:1680px; margin:0 auto; }
+  header { display:flex; align-items:flex-end; justify-content:space-between; margin-bottom:16px; }
+  header h1 { font-size:28px; margin:0; letter-spacing:1px; font-weight:700;
+    background:linear-gradient(90deg,#67e8f9,#a78bfa 70%,#f0abfc); -webkit-background-clip:text; color:transparent; }
+  header .sub { color:#94a3b8; font-size:13px; }
+  .kpis { display:grid; grid-template-columns:repeat(6,1fr); gap:12px; margin-bottom:12px; }
+  .kpi { background:rgba(15,23,42,.75); border:1px solid #1e293b; border-left:3px solid var(--c); border-radius:10px; padding:12px 16px; }
+  .kpi .v { font-size:24px; font-weight:700; color:var(--c); font-family:Consolas,monospace; }
+  .kpi .l { font-size:13px; color:#94a3b8; margin-top:4px; }
+  .grid { display:grid; grid-template-columns:repeat(3,1fr); grid-auto-rows:330px; gap:12px; }
+  .card { background:rgba(15,23,42,.75); border:1px solid #1e293b; border-radius:12px; position:relative; overflow:hidden; }
+  .card::before { content:""; position:absolute; left:0; top:0; height:3px; width:100%; background:var(--c); opacity:.85; }
+  .card h2 { margin:0; padding:14px 16px 0; font-size:15px; font-weight:600; color:#f1f5f9; }
+  .card h2 span { float:right; color:#64748b; font-weight:400; font-size:12px; margin-top:2px; }
+  .chart { width:100%; height:calc(100% - 36px); }
+  .big { grid-column:span 2; grid-row:span 2; }
+  .wide { grid-column:span 2; }
+  .full { grid-column:span 3; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th,td { padding:8px 10px; text-align:left; border-bottom:1px solid #1e293b; }
+  th { color:#94a3b8; font-weight:500; }
+  td.n { color:#fdba74; font-family:Consolas,monospace; text-align:right; }
+  th.n { text-align:right; }
+  .tbl { height:calc(100% - 36px); overflow:auto; padding:6px 14px 10px; }
+  .legend { display:flex; gap:18px; font-size:12px; color:#94a3b8; margin:-6px 0 12px; }
+  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:-1px; }
+  footer { margin-top:16px; color:#64748b; font-size:12px; text-align:center; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>纽约市出租车出行时空热点挖掘与行程时长预测平台</h1>
+    <div class="sub">Hadoop 3.3.6 + Spark 3.5.10 · 3 节点完全分布式 · NYC TLC 2023</div>
+  </header>
+  <div class="legend">
+    <span><i style="background:#38bdf8"></i>时空分布</span><span><i style="background:#22d3ee"></i>K-Means 聚类</span>
+    <span><i style="background:#a78bfa"></i>GBDT 预测</span><span><i style="background:#fb923c"></i>网络与关联</span>
+  </div>
+  <div class="kpis" id="kpis"></div>
+  <div class="grid">
+    <div class="card big" style="--c:#38bdf8"><h2>出行需求空间分布（区域上车订单数，对数色阶）<span id="mapnote"></span></h2><div class="chart" id="map"></div></div>
+    <div class="card" style="--c:#38bdf8"><h2>一周 × 24 小时需求热力<span>订单数</span></h2><div class="chart" id="heat"></div></div>
+    <div class="card" style="--c:#38bdf8"><h2>各行政区订单量<span>对数刻度</span></h2><div class="chart" id="boro"></div></div>
+
+    <div class="card" style="--c:#22d3ee"><h2>K-Means 选 k：轮廓系数 / WSSSE<span>k=4 最优</span></h2><div class="chart" id="kmeans"></div></div>
+    <div class="card" style="--c:#a78bfa"><h2>GBDT 时长预测：预测 vs 真实<span>测试集抽样</span></h2><div class="chart" id="scatter"></div></div>
+    <div class="card" style="--c:#fb923c"><h2>区域 PageRank Top10<span>网络重要性</span></h2><div class="chart" id="pr"></div></div>
+
+    <div class="card wide" style="--c:#fb923c"><h2>Top10 区域间出行流（OD）<span>行程数</span></h2><div class="chart" id="od"></div></div>
+    <div class="card" style="--c:#a78bfa"><h2>GBDT 特征重要性<span>feature importance</span></h2><div class="chart" id="imp"></div></div>
+
+    <div class="card wide" style="--c:#fb923c"><h2>FP-Growth 关联规则 Top8<span>按提升度排序</span></h2>
+      <div class="tbl"><table id="rules"><thead><tr><th>规则</th><th class="n">支持度</th><th class="n">置信度</th><th class="n">提升度</th></tr></thead><tbody></tbody></table></div>
+    </div>
+    <div class="card" style="--c:#a78bfa"><h2>模型误差对比<span>RMSE（分钟）</span></h2><div class="chart" id="metrics"></div></div>
+
+    <div class="card full" style="--c:#38bdf8"><h2>24 小时订单量与平均行程时长<span>2023 全年</span></h2><div class="chart" id="trend"></div></div>
+  </div>
+  <footer>数据来源：NYC TLC Trip Record Data 2023（38.3M 条原始记录，清洗后 36.0M 条） · 全部计算在 Hadoop YARN 集群上以 Spark 分布式完成</footer>
+</div>
+<script>
+const D = window.DATA;
+const C = { time:'#38bdf8', km:'#22d3ee', gb:'#a78bfa', net:'#fb923c', warm:'#fbbf24' };
+const TXT = '#cbd5e1', SUB = '#94a3b8';
+const AX = { axisLine:{lineStyle:{color:'#334155'}}, axisLabel:{color:SUB,fontSize:12}, splitLine:{lineStyle:{color:'#1e293b'}} };
+const TIP = { backgroundColor:'rgba(15,23,42,.95)', borderColor:'#334155', textStyle:{color:'#e2e8f0',fontSize:13} };
+const fmt = n => n>=1e6 ? (n/1e6).toFixed(2)+'M' : n>=1e3 ? (n/1e3).toFixed(0)+'k' : String(n);
+const grad = (a,b,h=true) => new echarts.graphic.LinearGradient(0,0,h?1:0,h?0:1,[{offset:0,color:a},{offset:1,color:b}]);
+const hbar = (el, names, vals, c1, c2, labelW, f) => echarts.init(document.getElementById(el)).setOption({
+  tooltip:{...TIP}, grid:{left:labelW,right:70,top:8,bottom:8},
+  xAxis:{type:'value',show:false},
+  yAxis:{type:'category',inverse:true,data:names,axisLabel:{color:TXT,fontSize:12,width:labelW-14,overflow:'truncate'},axisLine:{show:false},axisTick:{show:false}},
+  series:[{type:'bar',data:vals,barWidth:'58%',itemStyle:{borderRadius:[0,5,5,0],color:grad(c1,c2)},
+    label:{show:true,position:'right',color:TXT,fontSize:12,formatter:p=>f(p.value)}}]});
+
+// KPI
+const k = D.overview.kpi;
+document.getElementById('kpis').innerHTML = [
+  ['交易总量',(k.trips/1e6).toFixed(2)+' M',C.time], ['总车费收入','$'+(k.revenue/1e6).toFixed(1)+' M',C.time],
+  ['平均行程时长',k.avg_dur+' min',C.time], ['平均车速',k.avg_speed+' mph',C.time],
+  ['K-Means 最佳 k（轮廓系数）',D.kmeans.best_k+'（'+D.kmeans.silhouette+'）',C.km],
+  ['GBDT R² / RMSE',D.gbdt.r2+' / '+D.gbdt.rmse,C.gb]
+].map(x=>`<div class="kpi" style="--c:${x[2]}"><div class="v">${x[1]}</div><div class="l">${x[0]}</div></div>`).join('');
+
+// MAP（对数色阶 + 聚类中心）
+echarts.registerMap('nyc', D.geojson);
+const zoneVal = {}; D.overview.zones.forEach(z=>zoneVal[z.name]=z.n);
+const maxLog = Math.log10(Math.max(...Object.values(zoneVal))+1);
+const CL = ['#22d3ee','#f472b6','#fbbf24','#a3e635','#c084fc','#fb7185'];
+echarts.init(document.getElementById('map')).setOption({
+  tooltip:{...TIP, trigger:'item', formatter:p=> p.seriesType==='map'
+    ? `${p.name}<br/>上车订单：${(zoneVal[p.name]||0).toLocaleString()}`
+    : `聚类 C${p.value[3]}<br/>订单：${p.value[2].toLocaleString()}`},
+  visualMap:{ min:0, max:maxLog, seriesIndex:0, calculable:true, orient:'vertical', left:20, bottom:20, itemHeight:140,
+    text:['多','少'], textStyle:{color:SUB,fontSize:12}, formatter:v=>fmt(Math.round(10**v)),
+    inRange:{color:['#0f1f3a','#1e3a8a','#0369a1','#0ea5e9','#7dd3fc','#f0f9ff']} },
+  geo:{ map:'nyc', roam:true, zoom:1.15, center:[-73.93,40.70], itemStyle:{areaColor:'#0f1f3a',borderColor:'#1e3a5f',borderWidth:.5},
+    emphasis:{itemStyle:{areaColor:'#fbbf24'},label:{show:false}} },
+  series:[
+    { type:'map', geoIndex:0, data:D.geojson.features.map(f=>({name:f.properties.name, value:Math.log10((zoneVal[f.properties.name]||0)+1)})) },
+    { type:'effectScatter', coordinateSystem:'geo', zlevel:2,
+      symbolSize:d=>Math.min(26, Math.max(12, Math.sqrt(d[2])/60)), rippleEffect:{scale:2.2,brushType:'stroke'},
+      itemStyle:{color:p=>CL[p.dataIndex%CL.length], shadowBlur:12, shadowColor:'#000'},
+      label:{show:true, formatter:p=>'C'+p.value[3], position:[18,-8], color:'#fff', fontSize:13, fontWeight:'bold',
+        backgroundColor:'rgba(15,23,42,.8)', padding:[3,6], borderRadius:4},
+      data:D.kmeans.clusters.map((c,i)=>({value:[c.lon,c.lat,c.n,c.id],label:{position:[[18,-22],[18,-8],[-46,-22],[-46,4],[18,8],[-46,-8]][i%6]}})) }
+  ]
+});
+document.getElementById('mapnote').textContent = '标记 = '+D.kmeans.best_k+' 个 K-Means 聚类中心';
+
+// HEAT
+echarts.init(document.getElementById('heat')).setOption({
+  tooltip:{...TIP, formatter:p=>`${['周一','周二','周三','周四','周五','周六','周日'][p.value[1]]} ${p.value[0]}时<br/>${p.value[2].toLocaleString()} 单`},
+  grid:{left:46,right:16,top:10,bottom:58},
+  xAxis:{type:'category', data:[...Array(24).keys()].map(h=>h+''), ...AX, axisLabel:{color:SUB,fontSize:11,interval:2}, splitLine:{show:false}},
+  yAxis:{type:'category', data:['周一','周二','周三','周四','周五','周六','周日'], ...AX, splitLine:{show:false}},
+  visualMap:{min:0,max:Math.max(...D.overview.heat.map(d=>d.n)),orient:'horizontal',left:'center',bottom:4,itemWidth:12,itemHeight:160,
+    text:['高','低'],textStyle:{color:SUB,fontSize:12},inRange:{color:['#0f1f3a','#1e40af','#0284c7','#38bdf8','#e0f2fe']}},
+  series:[{type:'heatmap', data:D.overview.heat.map(d=>[d.h,d.d,d.n]), itemStyle:{borderColor:'#0b1220',borderWidth:1,borderRadius:2}}]
+});
+
+// BOROUGH 条形图
+const boro = D.overview.borough.filter(b=>b.name!=='Unknown'&&b.name!=='N/A').sort((a,b)=>b.n-a.n);
+const boroTotal = boro.reduce((s,b)=>s+b.n,0);
+echarts.init(document.getElementById('boro')).setOption({tooltip:{...TIP},grid:{left:110,right:110,top:8,bottom:8},xAxis:{type:'log',show:false,min:100},yAxis:{type:'category',inverse:true,data:boro.map(b=>b.name),axisLabel:{color:TXT,fontSize:12},axisLine:{show:false},axisTick:{show:false}},series:[{type:'bar',barWidth:'58%',data:boro.map(b=>b.n),itemStyle:{borderRadius:[0,5,5,0],color:grad('#1e40af',C.time)},label:{show:true,position:'right',color:TXT,fontSize:12,formatter:p=>fmt(p.value)+'  '+(p.value/boroTotal*100).toFixed(1)+'%'}}]}); (()=>0)(
+);
+
+// KMEANS
+echarts.init(document.getElementById('kmeans')).setOption({
+  tooltip:{...TIP, trigger:'axis'},
+  legend:{data:['轮廓系数','WSSSE'],textStyle:{color:SUB,fontSize:12},top:4,right:10},
+  grid:{left:50,right:58,top:44,bottom:30},
+  xAxis:{type:'category', data:D.kmeans.k_scan.map(d=>'k='+d.k), ...AX, splitLine:{show:false}},
+  yAxis:[{type:'value',...AX,min:0.3},{type:'value',...AX,splitLine:{show:false},axisLabel:{color:SUB,fontSize:11,formatter:v=>fmt(v)}}],
+  series:[
+    {name:'轮廓系数',type:'bar', data:D.kmeans.k_scan.map(d=>({value:d.silhouette,
+      itemStyle:{color:d.k===D.kmeans.best_k?C.warm:'rgba(34,211,238,.55)',borderRadius:[4,4,0,0]}})), barWidth:'50%',
+      label:{show:true,position:'top',color:TXT,fontSize:11,formatter:p=>p.value.toFixed(3)}},
+    {name:'WSSSE',type:'line', yAxisIndex:1, data:D.kmeans.k_scan.map(d=>d.wssse), smooth:true, symbolSize:7,
+      lineStyle:{color:C.km,width:2}, itemStyle:{color:C.km}}
+  ]
+});
+
+// GBDT 散点 + 对角线
+const sc = D.gbdt.scatter.map(s=>[s.y,s.p]).filter(s=>s[0]<80&&s[1]<80);
+echarts.init(document.getElementById('scatter')).setOption({
+  tooltip:{...TIP, formatter:p=>p.seriesType==='scatter'?`真实 ${p.value[0].toFixed(1)} min<br/>预测 ${p.value[1].toFixed(1)} min`:''},
+  grid:{left:56,right:20,top:20,bottom:44},
+  xAxis:{type:'value',name:'真实时长 (min)',nameLocation:'middle',nameGap:28,nameTextStyle:{color:SUB,fontSize:12},max:80,...AX},
+  yAxis:{type:'value',name:'预测时长 (min)',nameLocation:'middle',nameGap:36,nameTextStyle:{color:SUB,fontSize:12},max:80,...AX},
+  series:[
+    {type:'scatter', symbolSize:4, itemStyle:{color:'rgba(167,139,250,.55)'}, data:sc},
+    {type:'line', data:[[0,0],[80,80]], symbol:'none', lineStyle:{color:C.warm,type:'dashed',width:1.5}, silent:true}
+  ]
+});
+
+// PAGERANK
+const pr = D.pagerank.top.slice(0,10);
+hbar('pr', pr.map(t=>t.zone), pr.map(t=>t.pagerank), '#9a3412', C.net, 160, v=>v.toFixed(1));
+
+// TOP OD
+const flows = D.overview.top_od.filter(f=>f.pu!==f.do).slice(0,10);
+hbar('od', flows.map(f=>f.pu+'  →  '+f.do), flows.map(f=>f.n), '#9a3412', C.net, 380, v=>v.toLocaleString());
+
+// 特征重要性
+const imp = D.gbdt.importance.slice(0,8);
+hbar('imp', imp.map(f=>f.feature), imp.map(f=>f.value), '#4c1d95', C.gb, 130, v=>(v*100).toFixed(1)+'%');
+
+// 误差对比
+echarts.init(document.getElementById('metrics')).setOption({
+  tooltip:{...TIP},
+  graphic:[{type:'text',left:'center',top:12,style:{text:'RMSE 降低 '+((1-D.gbdt.rmse/D.gbdt.baseline_rmse)*100).toFixed(1)+'%  ·  R² = '+D.gbdt.r2,
+    fill:C.gb,fontSize:16,fontWeight:'bold'}}],
+  grid:{left:110,right:80,top:56,bottom:24},
+  xAxis:{type:'value',show:false},
+  yAxis:{type:'category',inverse:true,data:['均值基线','GBDT 模型'],axisLabel:{color:TXT,fontSize:13},axisLine:{show:false},axisTick:{show:false}},
+  series:[{type:'bar',barWidth:'46%',data:[
+      {value:D.gbdt.baseline_rmse,itemStyle:{color:'#475569',borderRadius:[0,5,5,0]}},
+      {value:D.gbdt.rmse,itemStyle:{color:grad('#4c1d95',C.gb),borderRadius:[0,5,5,0]}}],
+    label:{show:true,position:'right',color:TXT,fontSize:13,formatter:p=>p.value.toFixed(2)+' min'}}]
+});
+
+// 关联规则表
+document.querySelector('#rules tbody').innerHTML = D.fpgrowth.rules.slice(0,8).map(r=>
+  `<tr><td>${r.antecedent.join(' + ')} <b style="color:#fb923c">→</b> ${r.consequent.join(' + ')}</td>
+   <td class="n">${r.support.toFixed(4)}</td><td class="n">${r.confidence.toFixed(3)}</td><td class="n">${r.lift.toFixed(2)}</td></tr>`).join('');
+
+// 24 小时趋势
+echarts.init(document.getElementById('trend')).setOption({
+  tooltip:{...TIP, trigger:'axis'},
+  legend:{data:['小时订单量','平均行程时长'],textStyle:{color:SUB,fontSize:12},top:4,right:16},
+  grid:{left:70,right:70,top:40,bottom:32},
+  xAxis:{type:'category', data:D.overview.hourly.map(h=>h.h+'时'), ...AX, splitLine:{show:false}},
+  yAxis:[{type:'value',...AX,axisLabel:{color:SUB,fontSize:12,formatter:v=>fmt(v)}},
+         {type:'value',...AX,splitLine:{show:false},axisLabel:{color:SUB,fontSize:12,formatter:'{value} min'}}],
+  series:[{name:'小时订单量',type:'bar',barWidth:'56%',data:D.overview.hourly.map(h=>h.n),itemStyle:{borderRadius:[4,4,0,0],color:grad(C.time,'#1e3a8a',false)}},
+    {name:'平均行程时长',type:'line',yAxisIndex:1,smooth:true,symbolSize:7,data:D.overview.avg_dur_hour.map(h=>h.d),lineStyle:{color:C.warm,width:2.5},itemStyle:{color:C.warm}}]
+});
+</script>
+</body>
+</html>

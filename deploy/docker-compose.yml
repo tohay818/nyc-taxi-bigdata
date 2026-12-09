@@ -1,0 +1,53 @@
+services:
+  namenode:
+    build: .
+    image: bd-node:1.0
+    container_name: namenode
+    hostname: namenode
+    environment:
+      ROLE: master
+    networks:
+      - bdnet
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+      - "8088:8088"
+      - "19888:19888"
+      - "18080:18080"
+      - "4040:4040"
+      - "10020:10020"
+    volumes:
+      - nn-data:/data
+      - "C:/Users/HP/Documents/deepseek-harness/default-workspace/bigdata-taxi/results:/results"
+      - "C:/Users/HP/Downloads/bigdata:/hostdata"
+
+  datanode1:
+    image: bd-node:1.0
+    container_name: datanode1
+    hostname: datanode1
+    environment:
+      ROLE: worker
+    networks:
+      - bdnet
+    volumes:
+      - dn1-data:/data
+
+  datanode2:
+    image: bd-node:1.0
+    container_name: datanode2
+    hostname: datanode2
+    environment:
+      ROLE: worker
+    networks:
+      - bdnet
+    volumes:
+      - dn2-data:/data
+
+networks:
+  bdnet:
+    driver: bridge
+
+volumes:
+  nn-data:
+  dn1-data:
+  dn2-data:
